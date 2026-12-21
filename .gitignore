@@ -1,0 +1,23 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Archivos descargados y temporales
+*.mp3
+*.webm
+*.m4a
+*.part
+*.ytdl
+
+# Editores / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
