@@ -138,6 +138,7 @@ class PlaylistDownloader:
         quality_kbps: str = "192",
         max_workers: int = 3,
         ffmpeg_dir: str | None = None,
+        cookiefile: str | None = None,
         on_log: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
         on_progress: Callable[[DownloadStats], None] | None = None,
@@ -148,6 +149,7 @@ class PlaylistDownloader:
         self.quality_kbps = quality_kbps
         self.max_workers = max(1, min(4, int(max_workers)))
         self.ffmpeg_dir = ffmpeg_dir
+        self.cookiefile = cookiefile
 
         self._on_log = on_log
         self._on_status = on_status
@@ -215,6 +217,8 @@ class PlaylistDownloader:
             "socket_timeout": 30,
             "logger": logger,
         }
+        if self.cookiefile:
+            ydl_opts["cookiefile"] = self.cookiefile
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(self.url, download=False)
@@ -391,6 +395,8 @@ class PlaylistDownloader:
 
         if self.ffmpeg_dir:
             ydl_opts["ffmpeg_location"] = self.ffmpeg_dir
+        if self.cookiefile:
+            ydl_opts["cookiefile"] = self.cookiefile
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:

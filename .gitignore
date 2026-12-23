@@ -9,12 +9,14 @@ __pycache__/
 *$py.class
 *.egg-info/
 
-# Archivos descargados y temporales
+# Archivos descargados, temporales y credenciales
 *.mp3
 *.webm
 *.m4a
 *.part
 *.ytdl
+cookies.txt
+*.cookies.txt
 
 # Editores / OS
 .vscode/

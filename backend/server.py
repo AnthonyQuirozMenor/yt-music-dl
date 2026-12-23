@@ -7,6 +7,7 @@ frontend hosted on GitHub Pages.
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import tempfile
@@ -159,6 +160,37 @@ def _normalize_youtube_url(raw_url: str) -> str:
     return url
 
 
+def _prepare_job_cookiefile(output_dir: Path) -> str | None:
+    """Copy configured YouTube cookies (Render Secret File or env var) to a writable job file."""
+    target = output_dir / ".cookies.txt"
+
+    env_b64 = os.environ.get("YOUTUBE_COOKIES_B64", "").strip()
+    if env_b64:
+        try:
+            decoded = base64.b64decode(env_b64).decode("utf-8")
+            target.write_text(decoded, encoding="utf-8")
+            return str(target)
+        except Exception:  # noqa: BLE001
+            pass
+
+    env_raw = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if env_raw:
+        target.write_text(env_raw, encoding="utf-8")
+        return str(target)
+
+    candidate_paths = [
+        os.environ.get("YOUTUBE_COOKIES_FILE", "").strip(),
+        "/etc/secrets/cookies.txt",
+    ]
+    for raw_path in candidate_paths:
+        if raw_path:
+            source = Path(raw_path)
+            if source.is_file():
+                shutil.copyfile(source, target)
+                return str(target)
+    return None
+
+
 def _run_job(job: JobRecord, ffmpeg_dir: str | None) -> None:
     with job.lock:
         job.status = "running"
@@ -189,12 +221,15 @@ def _run_job(job: JobRecord, ffmpeg_dir: str | None) -> None:
                 job.status = "completed"
             job.updated_at = time.time()
 
+    cookiefile = _prepare_job_cookiefile(job.output_dir)
+
     downloader = PlaylistDownloader(
         url=job.url,
         output_dir=job.output_dir,
         quality_kbps=job.quality_kbps,
         max_workers=job.max_workers,
         ffmpeg_dir=ffmpeg_dir,
+        cookiefile=cookiefile,
         on_log=on_log,
         on_status=on_status,
         on_progress=on_progress,
