@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  // URL interna del servicio de descarga (solo necesaria cuando se abre desde GitHub Pages).
-  // Cuando la app corre directamente desde Render / Docker / localhost, queda vacía y usa el mismo origen automáticamente.
-  const SERVICE_URL = "";
+  // URL interna del servicio de descarga (invisible para el cliente final en GitHub Pages).
+  // Cuando se abre directamente desde Render / Docker / localhost, usa el mismo origen automáticamente.
+  const SERVICE_URL = "https://yt-music-dl-api.onrender.com";
   const STORAGE_THEME_KEY = "yt_music_dl_theme";
 
   const state = {
@@ -262,26 +262,35 @@
 
   async function postJobWithRetry(payload) {
     const url = apiUrl("/api/jobs");
-    const maxAttempts = 2;
+    const maxAttempts = 4;
     let lastError = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
       try {
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         });
+        window.clearTimeout(timeoutId);
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
+          if (response.status >= 500 && attempt < maxAttempts) {
+            throw new Error("El servicio se está iniciando...");
+          }
           throw new Error(data.detail || "No se pudo iniciar la descarga.");
         }
         return data;
       } catch (err) {
+        window.clearTimeout(timeoutId);
         lastError = err;
         if (attempt < maxAttempts) {
-          els.statusText.textContent = "Preparando servicio de descarga, un momento...";
-          await new Promise((resolve) => window.setTimeout(resolve, 3500));
+          els.statusText.textContent =
+            "Preparando descarga, puede tardar unos segundos la primera vez...";
+          await new Promise((resolve) => window.setTimeout(resolve, 5000));
         }
       }
     }
@@ -391,11 +400,19 @@
     });
   }
 
+  function warmUpSilently() {
+    if (!state.apiBaseUrl && window.location.hostname.endsWith(".github.io")) {
+      return;
+    }
+    fetch(apiUrl("/api/health"), { method: "GET" }).catch(() => {});
+  }
+
   function init() {
     const savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || "dark";
     setTheme(savedTheme);
     state.apiBaseUrl = resolveServiceBaseUrl();
     bindEvents();
+    warmUpSilently();
   }
 
   init();
