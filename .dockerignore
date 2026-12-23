@@ -1,0 +1,13 @@
+.git/
+.github/
+.venv/
+venv/
+docs/
+__pycache__/
+*.pyc
+*.mp3
+*.zip
+ejecutar.bat
+main.py
+README.md
+requirements.txt

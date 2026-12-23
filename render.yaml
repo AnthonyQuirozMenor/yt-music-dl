@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: yt-music-dl-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: JOB_TTL_MINUTES
+        value: "30"
+      - key: MAX_ACTIVE_JOBS
+        value: "3"

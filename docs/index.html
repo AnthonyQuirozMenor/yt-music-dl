@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Playlist → MP3 | Online Downloader</title>
+  <meta
+    name="description"
+    content="Descarga playlists completas y videos de YouTube en formato MP3 (192/320 kbps) con extracción rápida multihilo."
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">♪</div>
+        <div>
+          <h1>YouTube Playlist → MP3</h1>
+          <p class="subtitle">Descarga playlists o videos en MP3 con extracción rápida multihilo</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="backendStatusBtn"
+          class="status-pill status-checking"
+          title="Configurar URL del servidor backend"
+        >
+          <span class="status-dot"></span>
+          <span id="backendStatusText">Backend: verificando...</span>
+        </button>
+
+        <button
+          type="button"
+          id="themeToggleBtn"
+          class="icon-btn"
+          title="Cambiar tema claro/oscuro"
+          aria-label="Cambiar tema"
+        >
+          🌙
+        </button>
+      </div>
+    </header>
+
+    <!-- Backend Connection Config Card -->
+    <section id="backendCard" class="card backend-card hidden" aria-label="Configuración del servidor backend">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title">Conexión con el servidor backend (FastAPI + FFmpeg)</h2>
+          <p class="helper-text">
+            GitHub Pages aloja esta interfaz web; las descargas y conversión MP3 se procesan en tu backend
+            (desplegado gratis en Render/Docker o ejecutándose en tu PC).
+          </p>
+        </div>
+        <button type="button" id="closeBackendCardBtn" class="ghost-btn small">Ocultar</button>
+      </div>
+
+      <div class="input-row">
+        <input
+          type="url"
+          id="apiUrlInput"
+          class="text-input"
+          placeholder="https://tu-backend.onrender.com  o  http://localhost:8000"
+          autocomplete="off"
+        />
+        <button type="button" id="saveApiUrlBtn" class="secondary-btn">Guardar y probar</button>
+      </div>
+
+      <p id="backendMetaInfo" class="backend-meta"></p>
+    </section>
+
+    <!-- Main Form Card -->
+    <main class="card form-card">
+      <div class="field-group">
+        <label for="youtubeUrlInput" class="field-label">
+          Enlace de YouTube (playlist o video individual)
+        </label>
+        <div class="input-row">
+          <input
+            type="url"
+            id="youtubeUrlInput"
+            class="text-input"
+            placeholder="https://www.youtube.com/playlist?list=... o https://www.youtube.com/watch?v=..."
+            autocomplete="off"
+          />
+          <button type="button" id="pasteUrlBtn" class="secondary-btn">Pegar</button>
+        </div>
+      </div>
+
+      <div class="options-actions-row">
+        <div class="options-group">
+          <div class="option-block">
+            <span class="option-label">Calidad MP3</span>
+            <div class="segmented" role="radiogroup" aria-label="Calidad de audio MP3">
+              <button type="button" class="seg-btn active" data-quality="192">192 kbps</button>
+              <button type="button" class="seg-btn" data-quality="320">320 kbps</button>
+            </div>
+          </div>
+
+          <div class="option-block">
+            <span class="option-label">Descargas simultáneas</span>
+            <div class="segmented" role="radiogroup" aria-label="Número de hilos simultáneos">
+              <button type="button" class="seg-btn active" data-workers="3">3 hilos</button>
+              <button type="button" class="seg-btn" data-workers="4">4 hilos</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-buttons">
+          <button type="button" id="downloadBtn" class="primary-btn">
+            Descargar
+          </button>
+          <button type="button" id="cancelBtn" class="danger-btn" disabled>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Progress Card -->
+    <section class="card progress-card" aria-label="Progreso de descarga">
+      <div class="status-row">
+        <span id="statusText" class="status-text">Listo para descargar</span>
+        <span id="percentText" class="percent-text">0%</span>
+      </div>
+
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+
+      <div id="statsText" class="stats-row">
+        Total: 0 &nbsp;|&nbsp; Descargadas: 0 &nbsp;|&nbsp; No disponibles: 0 &nbsp;|&nbsp; Faltan: 0 &nbsp;|&nbsp; Errores: 0
+      </div>
+    </section>
+
+    <!-- Ready Downloads Card -->
+    <section id="downloadsCard" class="card downloads-card hidden" aria-label="Archivos listos para descargar">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-title">Archivos MP3 listos</h2>
+          <p id="downloadsSubtitle" class="helper-text">0 canciones disponibles</p>
+        </div>
+        <div class="downloads-actions">
+          <a id="downloadAllBtn" class="primary-btn link-btn" href="#" download>
+            Descargar todo (.ZIP)
+          </a>
+          <button type="button" id="cleanupJobBtn" class="ghost-btn small">
+            Limpiar del servidor
+          </button>
+        </div>
+      </div>
+
+      <ul id="filesList" class="files-list"></ul>
+    </section>
+
+    <!-- Console Log Card -->
+    <section class="card log-card" aria-label="Registro de actividad">
+      <div class="log-header">
+        <span class="card-title">Registro de actividad</span>
+        <button type="button" id="clearLogBtn" class="ghost-btn small">Limpiar</button>
+      </div>
+      <div id="logBox" class="log-box" aria-live="polite"></div>
+    </section>
+
+    <footer class="app-footer">
+      <span>
+        Proyecto Open Source ·
+        <a href="https://github.com/AnthonyQuirozMenor/yt-music-dl" target="_blank" rel="noopener noreferrer">
+          Ver en GitHub
+        </a>
+      </span>
+      <span>Motor: yt-dlp + FFmpeg</span>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
