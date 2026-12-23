@@ -23,6 +23,7 @@ import yt_dlp
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import APP_VERSION
@@ -34,6 +35,7 @@ JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_MINUTES", "30")) * 60
 MAX_ACTIVE_JOBS = int(os.environ.get("MAX_ACTIVE_JOBS", "3"))
 TEMP_ROOT = Path(tempfile.gettempdir()) / "yt_music_dl_jobs"
 TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 
 
 class CreateJobRequest(BaseModel):
@@ -231,8 +233,11 @@ allowed_origins = (
 )
 
 app = FastAPI(
-    title="YT Playlist MP3 Downloader API",
+    title="YT Playlist MP3 Downloader",
     version=APP_VERSION,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
@@ -243,15 +248,6 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Content-Disposition"],
 )
-
-
-@app.get("/")
-def root() -> dict[str, str]:
-    return {
-        "service": "YT Playlist MP3 Downloader API",
-        "version": APP_VERSION,
-        "health": "/api/health",
-    }
 
 
 @app.get("/api/health")
@@ -407,3 +403,7 @@ def delete_job(job_id: str) -> dict[str, str]:
         job.downloader.cancel()
     _cleanup_job_files(job)
     return {"status": "deleted", "job_id": job_id}
+
+
+if DOCS_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=DOCS_DIR, html=True), name="frontend")

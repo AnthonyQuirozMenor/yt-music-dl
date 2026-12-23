@@ -1,34 +1,25 @@
 (() => {
   "use strict";
 
-  // Si despliegas el backend en Render/Railway, puedes fijar su URL aquí
-  // (o configurarla directamente desde el botón de estado en la web).
-  const DEFAULT_DEPLOYED_API_URL = "";
-  const STORAGE_API_KEY = "yt_music_dl_api_url";
+  // URL interna del servicio de descarga (solo necesaria cuando se abre desde GitHub Pages).
+  // Cuando la app corre directamente desde Render / Docker / localhost, queda vacía y usa el mismo origen automáticamente.
+  const SERVICE_URL = "";
   const STORAGE_THEME_KEY = "yt_music_dl_theme";
 
   const state = {
     apiBaseUrl: "",
-    backendOnline: false,
     qualityKbps: "192",
     maxWorkers: 3,
     currentJobId: null,
     isDownloading: false,
     pollTimer: null,
     renderedLogsCount: 0,
+    autoDownloadTriggered: false,
   };
 
-  // DOM references
   const els = {
     html: document.documentElement,
-    backendStatusBtn: document.getElementById("backendStatusBtn"),
-    backendStatusText: document.getElementById("backendStatusText"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
-    backendCard: document.getElementById("backendCard"),
-    closeBackendCardBtn: document.getElementById("closeBackendCardBtn"),
-    apiUrlInput: document.getElementById("apiUrlInput"),
-    saveApiUrlBtn: document.getElementById("saveApiUrlBtn"),
-    backendMetaInfo: document.getElementById("backendMetaInfo"),
     youtubeUrlInput: document.getElementById("youtubeUrlInput"),
     pasteUrlBtn: document.getElementById("pasteUrlBtn"),
     qualityButtons: document.querySelectorAll("[data-quality]"),
@@ -43,39 +34,34 @@
     downloadsCard: document.getElementById("downloadsCard"),
     downloadsSubtitle: document.getElementById("downloadsSubtitle"),
     downloadAllBtn: document.getElementById("downloadAllBtn"),
-    cleanupJobBtn: document.getElementById("cleanupJobBtn"),
     filesList: document.getElementById("filesList"),
     logBox: document.getElementById("logBox"),
     clearLogBtn: document.getElementById("clearLogBtn"),
   };
 
-  function normalizeApiUrl(raw) {
-    return (raw || "").trim().replace(/\/+$/, "");
-  }
-
-  function resolveInitialApiUrl() {
+  function resolveServiceBaseUrl() {
+    const clean = (value) => (value || "").trim().replace(/\/+$/, "");
     const params = new URLSearchParams(window.location.search);
-    const queryApi = normalizeApiUrl(params.get("api"));
-    if (queryApi) {
-      localStorage.setItem(STORAGE_API_KEY, queryApi);
-      return queryApi;
-    }
-
-    const stored = normalizeApiUrl(localStorage.getItem(STORAGE_API_KEY));
-    if (stored) {
-      return stored;
-    }
-
-    if (DEFAULT_DEPLOYED_API_URL) {
-      return normalizeApiUrl(DEFAULT_DEPLOYED_API_URL);
+    const paramUrl = clean(params.get("api"));
+    if (paramUrl) {
+      return paramUrl;
     }
 
     const host = window.location.hostname;
-    if (host === "localhost" || host === "127.0.0.1" || window.location.protocol === "file:") {
-      return "http://localhost:8000";
+    const isGitHubPages = host.endsWith(".github.io");
+    if (isGitHubPages) {
+      return clean(SERVICE_URL);
     }
 
+    // Servido directamente desde Render / Docker / localhost -> mismo origen
+    if (window.location.protocol === "file:") {
+      return "http://localhost:8000";
+    }
     return "";
+  }
+
+  function apiUrl(path) {
+    return `${state.apiBaseUrl}${path}`;
   }
 
   function appendLocalLog(message) {
@@ -83,8 +69,7 @@
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     const ss = String(now.getSeconds()).padStart(2, "0");
-    const line = `[${hh}:${mm}:${ss}] ${message}\n`;
-    els.logBox.textContent += line;
+    els.logBox.textContent += `[${hh}:${mm}:${ss}] ${message}\n`;
     els.logBox.scrollTop = els.logBox.scrollHeight;
   }
 
@@ -130,75 +115,17 @@
     }
   }
 
-  function setBackendStatus(mode, label, metaText = "") {
-    els.backendStatusBtn.classList.remove("status-ok", "status-error", "status-checking");
-    els.backendStatusBtn.classList.add(`status-${mode}`);
-    els.backendStatusText.textContent = label;
-    els.backendMetaInfo.textContent = metaText;
-    state.backendOnline = mode === "ok";
+  function triggerBrowserDownload(url) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", "");
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   }
 
-  async function checkBackendHealth(openCardOnFailure = false) {
-    const base = state.apiBaseUrl;
-    if (!base) {
-      setBackendStatus(
-        "error",
-        "Backend: sin configurar",
-        "Ingresa la URL de tu servidor backend (Render, Railway o http://localhost:8000)."
-      );
-      if (openCardOnFailure) {
-        els.backendCard.classList.remove("hidden");
-      }
-      return false;
-    }
-
-    setBackendStatus("checking", "Backend: verificando...", `Conectando a ${base}...`);
-    try {
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-      const response = await fetch(`${base}/api/health`, {
-        method: "GET",
-        signal: controller.signal,
-      });
-      window.clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
-      if (!data.ffmpeg_available) {
-        setBackendStatus(
-          "error",
-          "Backend: falta FFmpeg",
-          "El backend respondió, pero FFmpeg no está instalado en el servidor."
-        );
-        if (openCardOnFailure) {
-          els.backendCard.classList.remove("hidden");
-        }
-        return false;
-      }
-
-      setBackendStatus(
-        "ok",
-        "Backend: conectado · FFmpeg OK",
-        `Conectado a ${base} — yt-dlp ${data.yt_dlp_version || "?"}`
-      );
-      return true;
-    } catch (err) {
-      setBackendStatus(
-        "error",
-        "Backend: sin conexión",
-        `No se pudo conectar con ${base}. Verifica que el servidor esté encendido (${err.message}).`
-      );
-      if (openCardOnFailure) {
-        els.backendCard.classList.remove("hidden");
-      }
-      return false;
-    }
-  }
-
-  function renderFiles(job) {
+  function renderFiles(job, shouldAutoDownload = false) {
     const files = Array.isArray(job.files) ? job.files : [];
     if (files.length === 0) {
       els.downloadsCard.classList.add("hidden");
@@ -209,15 +136,15 @@
     els.downloadsCard.classList.remove("hidden");
     els.downloadsSubtitle.textContent =
       files.length === 1
-        ? "1 canción lista para descargar"
-        : `${files.length} canciones listas para descargar`;
+        ? "1 canción lista para guardar"
+        : `${files.length} canciones listas para guardar`;
 
-    const downloadUrl =
+    const bundleUrl =
       files.length === 1
-        ? `${state.apiBaseUrl}/api/jobs/${encodeURIComponent(job.job_id)}/download?bundle=auto`
-        : `${state.apiBaseUrl}/api/jobs/${encodeURIComponent(job.job_id)}/download?bundle=zip`;
+        ? apiUrl(`/api/jobs/${encodeURIComponent(job.job_id)}/download?bundle=auto`)
+        : apiUrl(`/api/jobs/${encodeURIComponent(job.job_id)}/download?bundle=zip`);
 
-    els.downloadAllBtn.href = downloadUrl;
+    els.downloadAllBtn.href = bundleUrl;
     els.downloadAllBtn.textContent =
       files.length === 1 ? "Descargar MP3" : `Descargar todo (.ZIP · ${files.length})`;
 
@@ -243,11 +170,18 @@
       const link = document.createElement("a");
       link.className = "file-download-btn link-btn";
       link.textContent = "Descargar";
-      link.href = `${state.apiBaseUrl}/api/jobs/${encodeURIComponent(job.job_id)}/files/${encodeURIComponent(file.name)}`;
+      link.href = apiUrl(
+        `/api/jobs/${encodeURIComponent(job.job_id)}/files/${encodeURIComponent(file.name)}`
+      );
       link.setAttribute("download", file.name);
 
       li.append(meta, link);
       els.filesList.appendChild(li);
+    }
+
+    if (shouldAutoDownload && !state.autoDownloadTriggered) {
+      state.autoDownloadTriggered = true;
+      triggerBrowserDownload(bundleUrl);
     }
   }
 
@@ -273,7 +207,7 @@
 
     els.statsText.textContent =
       `Total: ${total}  |  Descargadas: ${stats.downloaded || 0}  |  ` +
-      `No disponibles: ${stats.skipped_unavailable || 0}  |  ` +
+      `Omitidas: ${stats.skipped_unavailable || 0}  |  ` +
       `Faltan: ${stats.remaining || 0}  |  Errores: ${stats.failed || 0}`;
 
     const logs = Array.isArray(job.logs) ? job.logs : [];
@@ -284,13 +218,18 @@
       state.renderedLogsCount = logs.length;
     }
 
-    if (job.status === "completed" || job.status === "cancelled" || job.status === "failed") {
+    if (job.status === "completed") {
       stopPolling();
       setIndeterminate(false);
       setControlsDisabled(false);
-      renderFiles(job);
+      renderFiles(job, true);
+    } else if (job.status === "cancelled" || job.status === "failed") {
+      stopPolling();
+      setIndeterminate(false);
+      setControlsDisabled(false);
+      renderFiles(job, false);
     } else if (job.file_count > 0) {
-      renderFiles(job);
+      renderFiles(job, false);
     }
   }
 
@@ -305,20 +244,48 @@
     if (!state.currentJobId) return;
     try {
       const response = await fetch(
-        `${state.apiBaseUrl}/api/jobs/${encodeURIComponent(state.currentJobId)}`
+        apiUrl(`/api/jobs/${encodeURIComponent(state.currentJobId)}`)
       );
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
       const job = await response.json();
       applyJobSnapshot(job);
-    } catch (err) {
-      appendLocalLog(`Error consultando estado del servidor: ${err.message}`);
+    } catch {
       stopPolling();
       setIndeterminate(false);
       setControlsDisabled(false);
-      els.statusText.textContent = "Se perdió la conexión con el backend.";
+      els.statusText.textContent = "No se pudo continuar la descarga. Inténtalo nuevamente.";
+      appendLocalLog("Se interrumpió la conexión durante la descarga.");
     }
+  }
+
+  async function postJobWithRetry(payload) {
+    const url = apiUrl("/api/jobs");
+    const maxAttempts = 2;
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.detail || "No se pudo iniciar la descarga.");
+        }
+        return data;
+      } catch (err) {
+        lastError = err;
+        if (attempt < maxAttempts) {
+          els.statusText.textContent = "Preparando servicio de descarga, un momento...";
+          await new Promise((resolve) => window.setTimeout(resolve, 3500));
+        }
+      }
+    }
+    throw lastError || new Error("No se pudo iniciar la descarga.");
   }
 
   async function startDownload() {
@@ -331,10 +298,10 @@
       return;
     }
 
-    const ok = state.backendOnline || (await checkBackendHealth(true));
-    if (!ok) {
+    if (window.location.hostname.endsWith(".github.io") && !state.apiBaseUrl) {
+      els.statusText.textContent = "El servicio de descarga todavía no está activado.";
       appendLocalLog(
-        "No hay un servidor backend conectado. Configura su URL en el panel superior."
+        "Servicio aún no enlazado. Despliega el servicio en Render o abre la URL directa de Render."
       );
       return;
     }
@@ -342,25 +309,17 @@
     setControlsDisabled(true);
     els.downloadsCard.classList.add("hidden");
     els.filesList.innerHTML = "";
-    els.statusText.textContent = "Enviando solicitud al servidor...";
+    els.statusText.textContent = "Analizando enlace de YouTube...";
     setIndeterminate(true);
     state.renderedLogsCount = 0;
+    state.autoDownloadTriggered = false;
 
     try {
-      const response = await fetch(`${state.apiBaseUrl}/api/jobs`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: rawUrl,
-          quality_kbps: state.qualityKbps,
-          max_workers: state.maxWorkers,
-        }),
+      const data = await postJobWithRetry({
+        url: rawUrl,
+        quality_kbps: state.qualityKbps,
+        max_workers: state.maxWorkers,
       });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.detail || `Error HTTP ${response.status}`);
-      }
 
       state.currentJobId = data.job_id;
       applyJobSnapshot(data);
@@ -380,27 +339,11 @@
     els.statusText.textContent = "Cancelando descargas activas...";
     try {
       await fetch(
-        `${state.apiBaseUrl}/api/jobs/${encodeURIComponent(state.currentJobId)}/cancel`,
+        apiUrl(`/api/jobs/${encodeURIComponent(state.currentJobId)}/cancel`),
         { method: "POST" }
       );
-    } catch (err) {
-      appendLocalLog(`No se pudo enviar la cancelación: ${err.message}`);
-    }
-  }
-
-  async function cleanupCurrentJob() {
-    if (!state.currentJobId) return;
-    const jobId = state.currentJobId;
-    try {
-      await fetch(`${state.apiBaseUrl}/api/jobs/${encodeURIComponent(jobId)}`, {
-        method: "DELETE",
-      });
-      state.currentJobId = null;
-      els.downloadsCard.classList.add("hidden");
-      els.filesList.innerHTML = "";
-      appendLocalLog("Archivos temporales eliminados del servidor.");
-    } catch (err) {
-      appendLocalLog(`Error limpiando archivos del servidor: ${err.message}`);
+    } catch {
+      appendLocalLog("No se pudo completar la cancelación.");
     }
   }
 
@@ -410,29 +353,6 @@
       setTheme(current === "dark" ? "light" : "dark");
     });
 
-    els.backendStatusBtn.addEventListener("click", () => {
-      els.backendCard.classList.toggle("hidden");
-    });
-
-    els.closeBackendCardBtn.addEventListener("click", () => {
-      els.backendCard.classList.add("hidden");
-    });
-
-    els.saveApiUrlBtn.addEventListener("click", async () => {
-      const url = normalizeApiUrl(els.apiUrlInput.value);
-      state.apiBaseUrl = url;
-      if (url) {
-        localStorage.setItem(STORAGE_API_KEY, url);
-      } else {
-        localStorage.removeItem(STORAGE_API_KEY);
-      }
-      const connected = await checkBackendHealth(false);
-      if (connected) {
-        appendLocalLog(`Backend conectado: ${url}`);
-        window.setTimeout(() => els.backendCard.classList.add("hidden"), 900);
-      }
-    });
-
     els.pasteUrlBtn.addEventListener("click", async () => {
       try {
         const text = (await navigator.clipboard.readText()).trim();
@@ -440,7 +360,7 @@
           els.youtubeUrlInput.value = text;
         }
       } catch {
-        appendLocalLog("El navegador bloqueó el acceso al portapapeles. Usa Ctrl+V.");
+        appendLocalLog("Usa Ctrl+V para pegar el enlace.");
       }
     });
 
@@ -466,7 +386,6 @@
 
     els.downloadBtn.addEventListener("click", startDownload);
     els.cancelBtn.addEventListener("click", cancelDownload);
-    els.cleanupJobBtn.addEventListener("click", cleanupCurrentJob);
     els.clearLogBtn.addEventListener("click", () => {
       els.logBox.textContent = "";
     });
@@ -475,12 +394,8 @@
   function init() {
     const savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || "dark";
     setTheme(savedTheme);
-
-    state.apiBaseUrl = resolveInitialApiUrl();
-    els.apiUrlInput.value = state.apiBaseUrl;
-
+    state.apiBaseUrl = resolveServiceBaseUrl();
     bindEvents();
-    checkBackendHealth(true);
   }
 
   init();

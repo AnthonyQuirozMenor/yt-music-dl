@@ -2,7 +2,6 @@
 .github/
 .venv/
 venv/
-docs/
 __pycache__/
 *.pyc
 *.mp3
